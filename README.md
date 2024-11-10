@@ -17,8 +17,8 @@
 5. **novel_implementation.ipynb** (Part 2):  
    In this final step, we re-import the outlier detection model from the previous notebook, train a targeted regressor on the outlier neighborhoods, and integrate outlier detection into the full pipeline. We conclude by evaluating the final model's performance.
 
-### How to Interpret the Frontend
+### How to Interpret the Frontend   
 
-**app.py** (Streamlit):
-   Using Streamlit, we've created a way for users to understand the different steps we've taken in creating our model, and allow the users to test our model by inputting their own neighborhood.
+**app.py** (Streamlit):   
+   Using Streamlit, we've created a way for users to understand the different steps we've taken in creating our model, and allow the users to test our model by inputting their own neighborhood.   
    Run using 'streamlit run app.py'
