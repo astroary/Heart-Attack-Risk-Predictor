@@ -389,3 +389,43 @@ def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0
         st.dataframe(joblib.load("results_df_ridge_lasso.pkl").sort_values(by = "Mean Validation MSE"))
     with col2:
         st.markdown("""#### We noted that degree 1 (standard linear regression) outperforms the other degrees. This suggests that relationships are mostly linear, but we need to do more testing with different models """)
+        st.markdown("""> We also tested with just the top correlated features as well as more alpha values for Lasso and Ridge regression models. The results still show that degree 1 is the best fit""")
+    
+    st.header("5. Support Vector Regression")
+    st.markdown("""#### We then built a SVR model and pipeline to see if we can get better performance. We also want to test the linear relation hypothesis""")
+    st.code('''def build_and_train_svr_pipeline(X, y, cv_folds=5):
+    """
+    Builds and trains a pipeline for SVR with feature scaling and hyperparameter tuning.
+    
+    Parameters:
+    - X: The feature matrix (DataFrame or array).
+    - y: The target array.
+    - cv_folds: Number of cross-validation folds.
+    
+    Returns:
+    - best_model: The trained SVR model with the best parameters.
+    - results_df: DataFrame with cross-validation results.
+    """''', language="python")
+    st.markdown("#### Result for best SVR Model")
+    st.write(joblib.load("best_svr_model.pkl"))
+    st.markdown("### Both SVR and LR perform best on linear transformations, meaning that the correlations are most probably linear. However, SVR does not seem to perform better than regression with regularization")
+    st.header("6. More testing")
+    st.markdown("""#### We built another pipeline, this time with decision tree ensemble (XGBoost)""")
+    st.code('''def build_and_train_gradient_boosting_pipeline(X, y, cv_folds=5):
+    """
+    Builds and trains a pipeline for Gradient Boosting with feature scaling and hyperparameter tuning.
+    
+    Parameters:
+    - X: The feature matrix (DataFrame or array).
+    - y: The target array.
+    - cv_folds: Number of cross-validation folds.
+    
+    Returns:
+    - best_model: The trained Gradient Boosting model with the best parameters.
+    - results_df: DataFrame with cross-validation results.
+    """''', language="python")
+    st.markdown("#### Results")
+    st.write(joblib.load("best_xgb_model.pkl"))
+    st.write(joblib.load("results_df_xgb.pkl"))  
+    st.header("7. Conclusion")
+    st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with lasso regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
