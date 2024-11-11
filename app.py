@@ -6,7 +6,7 @@ import seaborn as sns
 from sklearn.preprocessing import StandardScaler
 import matplotlib.patches as mpatches
 from sklearn.linear_model import LinearRegression 
-
+import joblib
 
 st.set_page_config(
     page_title="Chicago Heart Attack Risk Analysis",
@@ -23,7 +23,7 @@ def load_data():
 st.sidebar.title("Navigation")
 page = st.sidebar.radio(
     "Go to",
-    ["Introduction", "Exploratory Data Analysis"]
+    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation"]
 )
 
 data = load_data()
@@ -255,3 +255,137 @@ elif page == "Exploratory Data Analysis":
     from the expected relationship between income and heart disease mortality. They will
     require special consideration in our modeling approach.
     """)
+elif page == 'Initial Model Experimentation':
+    st.title("Initial Model Experimentation")
+
+    st.header('1. Normalize data by testing different scalars')
+    code = '''scaler = MinMaxScaler(feature_range=(1, 100))
+# Fit and transform the DataFrame
+df_scaled = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+            '''
+    st.markdown("""
+                ### Min-Max Scalar
+
+                Useful for transforming data to a fixed range, ideal for bounded data or neural networks 
+                """)
+    st.code(code, language="python")
+    st.markdown("""The transformed data""")
+    data = pd.read_csv("data.csv").drop(columns = "Unnamed: 0")
+    X = data.drop(columns = ["Name", "Heart disease mortality rate (per 100000 population)", "Prescription opiate misuse rate (% of adults)"])
+
+    # Make sure no NAN values
+    nan_counts = X.isnull().sum()
+    nan_counts_with_data = nan_counts[nan_counts > 0]
+    Y = data['Heart disease mortality rate (per 100000 population)'].values
+    from sklearn.preprocessing import MinMaxScaler
+    scaler = MinMaxScaler(feature_range=(1, 100))
+
+    # Fit and transform the DataFrame
+    df_scaled = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+    st.dataframe(df_scaled[:5])
+
+    st.markdown("""
+                ### Standard Scalar 
+                Useful for **normally distributed** data, centers around mean and standard deviation""")
+
+    code = '''
+        scaler = StandardScaler()
+        X_scaled_standard = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+        '''
+    st.code(code, language="python")
+    from sklearn.preprocessing import StandardScaler
+    scaler = StandardScaler()
+    X_scaled_standard = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+    st.dataframe(X_scaled_standard[:3])
+
+    st.markdown("""
+                ### Robust Scalar
+                
+                This scales based on **median** and **interquartile range**, making it robust to _**outliers**_
+                """)
+    code =  '''
+            scaler = RobustScaler()
+            X_scaled_robust = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+            '''
+    st.code(code, language="python")
+    from sklearn.preprocessing import RobustScaler
+
+    scaler = RobustScaler()
+    X_scaled_robust = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+    st.dataframe(X_scaled_robust[:3])
+    # results
+    st.markdown("### Best MSE Score")
+    results = {"Standard Scalar": 4151.873028, "Robust Scalar": 4151.873028, "Min-Max Scalar": 3297.281556}
+    col1,col2,col3 = st.columns(3)
+    with col1:
+        st.metric("Standard Scalar", results["Standard Scalar"], "Our preference")
+    with col2:
+        st.metric("Robust Scalar", results["Robust Scalar"])
+    with col3:
+        st.metric("Min-Max Scalar", results["Min-Max Scalar"])
+    st.header("2. Evaluate models with Scalers")
+
+    result_eval_models_with_scalars = joblib.load("results_df.pkl")
+    st.markdown(""">First, we evaluated a ***Linear Regression*** model with the three scalars by creating pipelines, performing cross-validation grid searches for optimal hyperparameters. It compares training and validation errors to determine status of overfit or underfit, as seen below""")
+    st.write(result_eval_models_with_scalars)
+
+    st.header("3. Polynomial Model Evaluation")
+
+    st.markdown("""
+                >We then evaluated a polynomial regression model with different degrees using *GridSearchCV*
+                """) 
+    st.write("Code snippet")
+    st.code('''# Define the model pipeline with PolynomialFeatures and LinearRegression
+    pipeline = Pipeline([
+        ('poly', PolynomialFeatures()),  
+        ('scaler', StandardScaler()),    # Optional scaling
+        ('model', LinearRegression())
+    ])
+    
+    # Define the parameter grid to test different polynomial degrees
+    param_grid = {
+        'poly__degree': degrees
+    }
+
+    # Set up GridSearchCV with MSE scoring
+    grid_search = GridSearchCV(estimator=pipeline, param_grid=param_grid, cv=cv_folds, scoring='neg_mean_squared_error', return_train_score=True)
+    
+    # Fit the grid search to find the best parameters
+    grid_search.fit(X, y)
+    
+    # Loop through each tested degree and assess fit''', language="python")
+
+    st.markdown("##### Results")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.dataframe(joblib.load("results_df_poly.pkl"))
+    with col2:
+        st.markdown("""
+                    ##### This is not underfitting even though it says it is. Since the training MSE is low and the validation MSE is high, it must be learning the noise
+                    > The actual value for **Mean Train MSE** is not 0 but a low float close to 0.
+                    """)
+    
+    st.header("4. Lasso and Ridge Regression + alpha tuning")
+    st.code('''from sklearn.linear_model import Lasso, Ridge
+
+def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0]):
+    """
+    Evaluates polynomial regression models with different degrees and regularization using GridSearchCV.
+    
+    Parameters:
+    - X: The feature matrix (DataFrame or array).
+    - y: The target array.
+    - degrees: List of polynomial degrees to evaluate.
+    - cv_folds: Number of cross-validation folds.
+    - alphas: List of regularization strengths to test for Lasso and Ridge.
+    
+    Returns:
+    - DataFrame with the degree, regularization type, best train MSE, best validation MSE, and fit assessment.
+    """''', language="python")
+    st.markdown(">The goal is the same as before: to determine fit status, but this time with Lasso and Ridge regression models with corresponding alpha values")
+    st.markdown("""#### Results""")
+    col1,col2 = st.columns(2)
+    with col1:
+        st.dataframe(joblib.load("results_df_ridge_lasso.pkl").sort_values(by = "Mean Validation MSE"))
+    with col2:
+        st.markdown("""#### We noted that degree 1 (standard linear regression) outperforms the other degrees. This suggests that relationships are mostly linear, but we need to do more testing with different models """)
