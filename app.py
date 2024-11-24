@@ -7,6 +7,7 @@ from sklearn.preprocessing import StandardScaler
 import matplotlib.patches as mpatches
 from sklearn.linear_model import LinearRegression 
 import joblib
+from sklearn.metrics import confusion_matrix, classification_report
 
 st.set_page_config(
     page_title="Chicago Heart Attack Risk Analysis",
@@ -23,7 +24,7 @@ def load_data():
 st.sidebar.title("Navigation")
 page = st.sidebar.radio(
     "Go to",
-    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation"]
+    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation", "Classifier Model Walkthrough"]
 )
 
 data = load_data()
@@ -429,3 +430,119 @@ def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0
     st.write(joblib.load("results_df_xgb.pkl"))  
     st.header("7. Conclusion")
     st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with lasso regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
+
+
+
+# Aryan's code below
+    
+elif page == "Classifier Model Walkthrough":
+    st.title("Classifier Model Walkthrough")
+    
+    # Load the data and check for 'Outlier' column
+    data = load_data()
+    # // was having error here so had to recreate the outlier neighbourhoods list from the .ipynb
+    if 'Outlier' not in data.columns:
+        outlier_neighborhoods = [
+            "South Lawndale", "Brighton Park", "Gage Park", "Armour Square", "Hermosa",
+            "Kenwood", "McKinley Park", "Lower West Side", "Loop", "West Elsdon", "O'Hare", "Hyde Park"
+        ]
+        data['Outlier'] = data['Name'].isin(outlier_neighborhoods).astype(int)
+    
+    # Load the classifier model and scaler
+    gb_classifier = joblib.load("outlier_classifier_model.joblib")
+    scaler = joblib.load("scaler.joblib")
+    
+    # Preprocess the data
+    features = data.drop(columns=["Name", "Outlier", "Heart disease mortality rate (per 100000 population)", 
+                                   "Prescription opiate misuse rate (% of adults)", "Unnamed: 0"], errors="ignore")
+    scaled_features = scaler.transform(features)
+    
+    # Make predictions
+    predictions = gb_classifier.predict(scaled_features)
+    data["Predicted Outlier"] = predictions
+
+    # About the Classifier
+    st.markdown("""
+    ## About the Classifier Model
+    The Gradient Boosting classifier helps us identify neighborhoods as outliers or non-outliers
+    based on socioeconomic and health indicators. We trained it on labeled data
+    using features like income, health statistics, and demographics.
+    """)
+
+    # Feature Importance
+    st.markdown("### Feature Importance")
+    importances = gb_classifier.feature_importances_
+    feature_names = features.columns
+    importance_df = pd.DataFrame({"Feature": feature_names, "Importance": importances}).sort_values(by="Importance", ascending=False)
+
+    # Filter out low-importance features
+    filtered_importance_df = importance_df[importance_df["Importance"] > 0.01]
+
+    st.markdown("Below is a visualization of the most important features used by the classifier to make predictions. We’ve filtered out features with very low importance to focus on what matters most.")
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns.barplot(x="Importance", y="Feature", data=filtered_importance_df, palette="Purples_r")
+    plt.title("Feature Importances (Filtered)")
+    st.pyplot(fig)
+
+    # Predicted Outliers and Non-Outliers
+    st.markdown("### Model Performance")
+    st.write("Let’s look at the model’s predictions:")
+
+    st.subheader("Predicted Outliers")
+    outliers = data[data["Predicted Outlier"] == 1]
+    st.dataframe(outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+    
+    st.subheader("Predicted Non-Outliers")
+    non_outliers = data[data["Predicted Outlier"] == 0]
+    st.dataframe(non_outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    # Confusion Matrix and Classification Report
+    st.subheader("Confusion Matrix and Classification Report")
+
+    # Ground truth and predictions
+    y_true = data["Outlier"]
+    conf_matrix = confusion_matrix(y_true, predictions)
+    classification_report_str = classification_report(y_true, predictions, target_names=["Non-Outlier", "Outlier"])
+
+    # Confusion Matrix Visualization
+    st.markdown("Here is a visualization of the confusion matrix that shows how well our model performed:")
+    fig, ax = plt.subplots(figsize=(6, 5))
+    sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Non-Outlier", "Outlier"], yticklabels=["Non-Outlier", "Outlier"])
+    plt.title("Confusion Matrix")
+    plt.xlabel("Predicted Label")
+    plt.ylabel("True Label")
+    st.pyplot(fig)
+
+    # Classification Report
+    st.markdown("And here’s the classification report, summarizing precision, recall, and F1 scores:")
+    st.text(classification_report_str)
+
+    # Explanation of Confusion Matrix
+    st.markdown("""
+    ### Confusion Matrix Interpretation:
+    - **True Positives (TP)**: Neighborhoods correctly identified as outliers.
+    - **True Negatives (TN)**: Neighborhoods correctly identified as non-outliers.
+    - **False Positives (FP)**: Non-outlier neighborhoods misclassified as outliers.
+    - **False Negatives (FN)**: Outlier neighborhoods misclassified as non-outliers.
+    
+    By understanding these metrics, we can identify where our model excels and where it needs improvement.
+    """)
+
+    # Misclassified Neighborhoods
+    st.markdown("### Misclassified Neighborhoods")
+    st.markdown("Let’s explore the neighborhoods where the model made errors:")
+
+    st.subheader("False Positives (Non-Outliers Misclassified as Outliers)")
+    false_positives = data[(data["Outlier"] == 0) & (data["Predicted Outlier"] == 1)]
+    st.dataframe(false_positives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+    
+    st.subheader("False Negatives (Outliers Misclassified as Non-Outliers)")
+    false_negatives = data[(data["Outlier"] == 1) & (data["Predicted Outlier"] == 0)]
+    st.dataframe(false_negatives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    # Final Notes
+    st.markdown("""
+    ### Summary
+    We’ve successfully analyzed the classifier’s performance and identified neighborhoods of interest. By examining misclassified neighborhoods, we can improve our model further by adding more relevant features or adjusting its parameters.
+    """)
+
