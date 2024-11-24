@@ -3,10 +3,227 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+import sklearn
 from sklearn.preprocessing import StandardScaler
 import matplotlib.patches as mpatches
-from sklearn.linear_model import LinearRegression 
+from sklearn.linear_model import LinearRegression, Ridge, Lasso
+from sklearn.preprocessing import PolynomialFeatures
+from sklearn.utils import resample
+import matplotlib
 import joblib
+
+# print("streamlit:", st.__version__)
+# print("pandas:", pd.__version__)
+# print("numpy:", np.__version__)
+# print("matplotlib:", matplotlib.__version__)
+# print("seaborn:", sns.__version__)
+# print("scikit-learn:", sklearn.__version__)
+# print("joblib:", joblib.__version__)
+
+
+def bagging_polynomial_regression(X, y, model_type=None, alpha=1.0, degree=2, num_estimators=10):
+    """
+    Implements bagging with polynomial regression.
+    """
+    models = []
+    poly = PolynomialFeatures(degree=degree)
+    X_poly = poly.fit_transform(X)
+
+    # Choose model type based on input
+    if model_type == 'ridge':
+        base_model = Ridge(alpha=alpha)
+    elif model_type == 'lasso':
+        base_model = Lasso(alpha=alpha)
+    else:
+        base_model = LinearRegression()
+    
+    for i in range(num_estimators):
+        # Bootstrap sample
+        X_sample, y_sample = resample(X_poly, y)
+        
+        # Train model
+        model = base_model
+        model.fit(X_sample, y_sample)
+        models.append(model)
+    
+    def predict(X_test):
+        X_test_poly = poly.transform(X_test)
+        predictions = np.array([model.predict(X_test_poly) for model in models])
+        return predictions.mean(axis=0)
+    
+    return predict
+
+def boosting_polynomial_regression(X, y, model_type=None, alpha=1.0, degree=2, 
+                                 num_estimators=10, learning_rate=0.1):
+    """
+    Implements boosting with polynomial regression.
+    """
+    models = []
+    poly = PolynomialFeatures(degree=degree)
+    X_poly = poly.fit_transform(X)
+    
+    y_pred = np.zeros_like(y)
+    
+    for i in range(num_estimators):
+        residuals = y - y_pred
+        
+        if model_type == 'ridge':
+            model = Ridge(alpha=alpha)
+        elif model_type == 'lasso':
+            model = Lasso(alpha=alpha)
+        else:
+            model = LinearRegression()
+        
+        model.fit(X_poly, residuals)
+        models.append(model)
+        
+        y_pred += learning_rate * model.predict(X_poly)
+    
+    def predict(X_test):
+        X_test_poly = poly.transform(X_test)
+        y_pred_test = np.zeros(X_test_poly.shape[0])
+        
+        for model in models:
+            y_pred_test += learning_rate * model.predict(X_test_poly)
+        
+        return y_pred_test
+    
+    return predict
+
+def average_bagging_boosting(bagging_model, boosting_model):
+    """
+    Averages predictions from bagging and boosting models.
+    """
+    def predict(X):
+        bagging_predictions = bagging_model(X)
+        boosting_predictions = boosting_model(X)
+        return (bagging_predictions + boosting_predictions) / 2
+    return predict
+
+@st.cache_resource
+def load_base_models():
+    """
+    Loads only the pre-trained models from files.
+    """
+    try:
+        outlier_detector = joblib.load('outlier_classifier_model.joblib')
+        return outlier_detector
+    except Exception as e:
+        st.error(f"Error loading base models: {str(e)}")
+        return None
+
+def initialize_prediction_models(X, y):
+    """
+    Initializes the prediction models with the current data.
+    """
+    # Create bagging and boosting models
+    bagging_model = bagging_polynomial_regression(X, y, model_type="ridge", 
+                                                alpha=10.0, degree=1, 
+                                                num_estimators=100)
+    
+    boosting_model = boosting_polynomial_regression(X, y, model_type="ridge", 
+                                                  alpha=10.0, degree=1, 
+                                                  num_estimators=100, 
+                                                  learning_rate=0.1)
+    
+    # Create averaged model
+    averaged_model = average_bagging_boosting(bagging_model, boosting_model)
+    
+    return averaged_model
+
+def make_prediction(X_pred, outlier_detector, data):
+    """
+    Makes a prediction for a single neighborhood using the current data.
+    """
+    # Prepare training data
+    X_train = data.drop(columns=["Name", "Heart disease mortality rate (per 100000 population)", 
+                                "Prescription opiate misuse rate (% of adults)"])
+    y_train = data['Heart disease mortality rate (per 100000 population)'].values
+    
+    # Check if neighborhood is an outlier
+    is_outlier = outlier_detector.predict(X_pred)[0]
+    
+    if is_outlier:
+        # Get outlier data for training
+        outlier_indices = outlier_detector.predict(X_train)
+        X_outliers = X_train[outlier_indices == 1]
+        y_outliers = y_train[outlier_indices == 1]
+        
+        # Train outlier-specific model
+        outlier_model = bagging_polynomial_regression(X_outliers, y_outliers, 
+                                                    model_type="ridge", alpha=10.0, 
+                                                    degree=1, num_estimators=100)
+        prediction = outlier_model(X_pred)[0]
+    else:
+        # Train standard model
+        standard_model = initialize_prediction_models(X_train, y_train)
+        prediction = standard_model(X_pred)
+        
+        if isinstance(prediction, np.ndarray):
+            prediction = prediction[0]
+    
+    return prediction, is_outlier
+
+@st.cache_resource
+def load_models():
+    """
+    Loads all necessary models and creates the prediction pipeline.
+    """
+    # Load the outlier detection model
+    outlier_model = joblib.load('outlier_classifier_model.joblib')
+    
+    # Initialize standard models with best parameters found during training
+    X = data.drop(columns=["Name", "Heart disease mortality rate (per 100000 population)", 
+                          "Prescription opiate misuse rate (% of adults)"])
+    y = data['Heart disease mortality rate (per 100000 population)'].values
+    
+    # Create bagging and boosting models
+    bagging_model = bagging_polynomial_regression(X, y, model_type="ridge", 
+                                                alpha=10.0, degree=1, 
+                                                num_estimators=100)
+    
+    boosting_model = boosting_polynomial_regression(X, y, model_type="ridge", 
+                                                  alpha=10.0, degree=1, 
+                                                  num_estimators=100, 
+                                                  learning_rate=0.1)
+    
+    # Create averaged model
+    averaged_model = average_bagging_boosting(bagging_model, boosting_model)
+    
+    # Create specialized model for outliers
+    outlier_indices = outlier_model.predict(X)
+    X_outliers = X[outlier_indices == 1]
+    y_outliers = y[outlier_indices == 1]
+    
+    outlier_model_reg = bagging_polynomial_regression(X_outliers, y_outliers, 
+                                                    model_type="ridge", alpha=10.0, 
+                                                    degree=1, num_estimators=100)
+    
+    return outlier_model, averaged_model, outlier_model_reg
+
+def final_pipeline(X):
+    """
+    Implements the final prediction pipeline.
+    """
+    # Load models
+    outlier_detector, standard_model, outlier_model_reg = load_models()
+    
+    # Predict which neighborhoods are outliers
+    outlier_predictions = outlier_detector.predict(X)
+    
+    # Separate data based on predictions
+    mask = outlier_predictions.astype(bool)
+    
+    # Initialize predictions array
+    predictions = np.zeros(len(X))
+    
+    # Make predictions for outliers and standard cases
+    if np.any(mask):
+        predictions[mask] = outlier_model_reg(X[mask])
+    if np.any(~mask):
+        predictions[~mask] = standard_model(X[~mask])
+    
+    return predictions
 
 st.set_page_config(
     page_title="Chicago Heart Attack Risk Analysis",
@@ -23,7 +240,8 @@ def load_data():
 st.sidebar.title("Navigation")
 page = st.sidebar.radio(
     "Go to",
-    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation", "Implementation"]
+    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation", "Implementation", "Model Prediction"]
+
 )
 
 data = load_data()
@@ -260,8 +478,8 @@ elif page == 'Initial Model Experimentation':
 
     st.header('1. Normalize data by testing different scalars')
     code = '''scaler = MinMaxScaler(feature_range=(1, 100))
-# Fit and transform the DataFrame
-df_scaled = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
+    # Fit and transform the DataFrame
+    df_scaled = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
             '''
     st.markdown("""
                 ### Min-Max Scalar
@@ -366,30 +584,7 @@ df_scaled = pd.DataFrame(scaler.fit_transform(X), columns=X.columns)
                     """)
     
     st.header("4. Lasso and Ridge Regression + alpha tuning")
-    st.code('''from sklearn.linear_model import Lasso, Ridge
 
-def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0]):
-    """
-    Evaluates polynomial regression models with different degrees and regularization using GridSearchCV.
-    
-    Parameters:
-    - X: The feature matrix (DataFrame or array).
-    - y: The target array.
-    - degrees: List of polynomial degrees to evaluate.
-    - cv_folds: Number of cross-validation folds.
-    - alphas: List of regularization strengths to test for Lasso and Ridge.
-    
-    Returns:
-    - DataFrame with the degree, regularization type, best train MSE, best validation MSE, and fit assessment.
-    """''', language="python")
-    st.markdown(">The goal is the same as before: to determine fit status, but this time with Lasso and Ridge regression models with corresponding alpha values")
-    st.markdown("""#### Results""")
-    col1,col2 = st.columns(2)
-    with col1:
-        st.dataframe(joblib.load("results_df_ridge_lasso.pkl").sort_values(by = "Mean Validation MSE"))
-    with col2:
-        st.markdown("""#### We noted that degree 1 (standard linear regression) outperforms the other degrees. This suggests that relationships are mostly linear, but we need to do more testing with different models """)
-        st.markdown("""> We also tested with just the top correlated features as well as more alpha values for Lasso and Ridge regression models. The results still show that degree 1 is the best fit""")
     
     st.header("5. Support Vector Regression")
     st.markdown("""#### We then built a SVR model and pipeline to see if we can get better performance. We also want to test the linear relation hypothesis""")
@@ -642,3 +837,191 @@ elif page == 'Implementation':
     ### Summary
     We’ve successfully analyzed the classifier’s performance and identified neighborhoods of interest. By examining misclassified neighborhoods, we can improve our model further by adding more relevant features or adjusting its parameters.
     """)
+elif page == "Model Prediction":
+    st.title("Heart Attack Risk Prediction")
+    # Introduction
+    st.write("""
+    This section allows you to see how our model predicts heart attack risk for Chicago neighborhoods. 
+    The prediction process involves multiple sophisticated steps:
+    1. Feature analysis and preprocessing
+    2. Outlier detection
+    3. Specialized prediction based on neighborhood characteristics
+    """)
+    
+    # Load the outlier detector model
+    outlier_detector = load_base_models()
+    
+    if outlier_detector is None:
+        st.error("Could not load required models. Please check the model files.")
+    else:
+        # Create two columns for input and visualization
+        col1, col2 = st.columns([1, 2])
+        
+        with col1:
+            st.subheader("Input Neighborhood Data")
+            
+            # Load neighborhood names for dropdown
+            neighborhoods = data['Name'].unique()
+            selected_neighborhood = st.selectbox(
+                "Select a neighborhood:",
+                neighborhoods
+            )
+            
+            # Show current statistics for selected neighborhood
+            if selected_neighborhood:
+                st.write("Current Statistics:")
+                neighborhood_data = data[data['Name'] == selected_neighborhood].iloc[0]
+                
+                # Display key metrics
+                metrics = {
+                    "Median Income": f"${neighborhood_data['Median household income']:,.0f}",
+                    "College Graduation Rate": f"{neighborhood_data['College graduation rate (% of residents)']:.1f}%",
+                    "Poverty Rate": f"{neighborhood_data['Poverty rate (% of residents)']:.1f}%",
+                    "Current Heart Disease Rate": f"{neighborhood_data['Heart disease mortality rate (per 100000 population)']:.1f}"
+                }
+                
+                for metric, value in metrics.items():
+                    st.metric(metric, value)
+        
+        with col2:
+            st.subheader("Prediction Process")
+            
+            if selected_neighborhood:
+                # Get the feature vector for the selected neighborhood
+                X_pred = data[data['Name'] == selected_neighborhood].drop(
+                    columns=["Name", "Heart disease mortality rate (per 100000 population)", 
+                            "Prescription opiate misuse rate (% of adults)"]
+                )
+                
+                # Create tabs for different stages of prediction
+                tab1, tab2, tab3 = st.tabs(["1. Outlier Detection", "2. Model Selection", "3. Final Prediction"])
+                
+                # Make prediction
+                try:
+                    prediction, is_outlier = make_prediction(X_pred, outlier_detector, data)
+                    
+                    with tab1:
+                        st.write("First, we determine if this neighborhood has unique characteristics:")
+                        if is_outlier:
+                            st.warning("This neighborhood has been identified as having unique characteristics "
+                                     "that require special consideration in our model.")
+                        else:
+                            st.success("This neighborhood follows typical patterns and will use our standard "
+                                     "prediction pipeline.")
+                    
+                    with tab2:
+                        if is_outlier:
+                            st.write("Using specialized model for unique neighborhoods...")
+                            prediction_model = "Outlier-Specific Model"
+                        else:
+                            st.write("Using ensemble of bagging and boosting models...")
+                            prediction_model = "Standard Ensemble Model"
+                        
+                        st.info(f"Selected Model: {prediction_model}")
+                    
+                    with tab3:
+                        # Calculate the difference from current rate
+                        current_rate = neighborhood_data['Heart disease mortality rate (per 100000 population)']
+                        difference = prediction - current_rate
+                        
+                        # Display prediction with color coding
+                        st.metric(
+                            "Predicted Heart Disease Rate (per 100,000 population)",
+                            f"{prediction:.1f}",
+                            f"{difference:+.1f} from current rate",
+                            delta_color="inverse"
+                        )
+                        
+                        # Risk category
+                        risk_category = "High" if prediction > 200 else "Medium" if prediction > 150 else "Low"
+                        st.write(f"Risk Category: **{risk_category}**")
+                        
+                        # Confidence visualization
+                        st.write("Prediction Confidence:")
+                        confidence_score = min(100, max(0, 100 - abs(difference)/2))
+                        st.progress(confidence_score/100)
+                        
+                        # Key factors influencing prediction
+                        st.write("Key Factors Influencing This Prediction:")
+                        key_features = ["Median household income", 
+                                      "College graduation rate (% of residents)",
+                                      "Poverty rate (% of residents)"]
+                        
+                        for feature in key_features:
+                            value = neighborhood_data[feature]
+                            avg_value = data[feature].mean()
+                            diff = ((value - avg_value) / avg_value) * 100
+                            
+                            st.write(f"- {feature}: {value:.1f} "
+                                    f"({'above' if diff > 0 else 'below'} average by {abs(diff):.1f}%)")
+                
+                except Exception as e:
+                    st.error(f"Error making prediction: {str(e)}")
+else:
+    # Your existing code for other pages
+    pass
+
+# from sklearn.linear_model import Lasso, Ridge
+
+# def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0]):
+#     """
+#     Evaluates polynomial regression models with different degrees and regularization using GridSearchCV.
+    
+#     Parameters:
+#     - X: The feature matrix (DataFrame or array).
+#     - y: The target array.
+#     - degrees: List of polynomial degrees to evaluate.
+#     - cv_folds: Number of cross-validation folds.
+#     - alphas: List of regularization strengths to test for Lasso and Ridge.
+    
+#     Returns:
+#     - DataFrame with the degree, regularization type, best train MSE, best validation MSE, and fit assessment.
+#     """, language="python")
+#     st.markdown(">The goal is the same as before: to determine fit status, but this time with Lasso and Ridge regression models with corresponding alpha values")
+#     st.markdown("""#### Results""")
+#     col1,col2 = st.columns(2)
+#     with col1:
+#         st.dataframe(joblib.load("results_df_ridge_lasso.pkl").sort_values(by = "Mean Validation MSE"))
+#     with col2:
+#         st.markdown("""#### We noted that degree 1 (standard linear regression) outperforms the other degrees. This suggests that relationships are mostly linear, but we need to do more testing with different models """)
+#         st.markdown("""> We also tested with just the top correlated features as well as more alpha values for Lasso and Ridge regression models. The results still show that degree 1 is the best fit""")
+    
+#     st.header("5. Support Vector Regression")
+#     st.markdown("""#### We then built a SVR model and pipeline to see if we can get better performance. We also want to test the linear relation hypothesis""")
+#     st.code('''def build_and_train_svr_pipeline(X, y, cv_folds=5):
+#     """
+#     Builds and trains a pipeline for SVR with feature scaling and hyperparameter tuning.
+    
+#     Parameters:
+#     - X: The feature matrix (DataFrame or array).
+#     - y: The target array.
+#     - cv_folds: Number of cross-validation folds.
+    
+#     Returns:
+#     - best_model: The trained SVR model with the best parameters.
+#     - results_df: DataFrame with cross-validation results.
+#     """''', language="python")
+#     st.markdown("#### Result for best SVR Model")
+#     st.write(joblib.load("best_svr_model.pkl"))
+#     st.markdown("### Both SVR and LR perform best on linear transformations, meaning that the correlations are most probably linear. However, SVR does not seem to perform better than regression with regularization")
+#     st.header("6. More testing")
+#     st.markdown("""#### We built another pipeline, this time with decision tree ensemble (XGBoost)""")
+#     st.code('''def build_and_train_gradient_boosting_pipeline(X, y, cv_folds=5):
+#     """
+#     Builds and trains a pipeline for Gradient Boosting with feature scaling and hyperparameter tuning.
+    
+#     Parameters:
+#     - X: The feature matrix (DataFrame or array).
+#     - y: The target array.
+#     - cv_folds: Number of cross-validation folds.
+    
+#     Returns:
+#     - best_model: The trained Gradient Boosting model with the best parameters.
+#     - results_df: DataFrame with cross-validation results.
+#     """''', language="python")
+#     st.markdown("#### Results")
+#     st.write(joblib.load("best_xgb_model.pkl"))
+#     st.write(joblib.load("results_df_xgb.pkl"))  
+#     st.header("7. Conclusion")
+#     st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with lasso regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
+

@@ -1,4 +1,4 @@
-# CS 412 Heart Attack Prediction
+# CS 418 Heart Attack Prediction
 
 ### How to Navigate and Interpret the Notebooks
 
