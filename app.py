@@ -23,7 +23,7 @@ def load_data():
 st.sidebar.title("Navigation")
 page = st.sidebar.radio(
     "Go to",
-    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation"]
+    ["Introduction", "Exploratory Data Analysis", "Initial Model Experimentation", "Implementation"]
 )
 
 data = load_data()
@@ -429,3 +429,216 @@ def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0
     st.write(joblib.load("results_df_xgb.pkl"))  
     st.header("7. Conclusion")
     st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with lasso regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
+elif page == 'Implementation':
+    # Set Streamlit page config
+    # st.set_page_config(page_title="Data Science Project", layout="wide")
+
+    # Page Title
+    st.title("Implementation")
+
+    # Section: Bagging and Boosting
+    st.header("Bagging and Boosting Models")
+    st.write("Here, we build, train, and evaluate a custom boosted and bagged regressor to serve as the foundation of our final pipeline. Midway, we analyze the model's performance and use residuals to identify neighborhoods with unusually high errors, noting an overlap with previously identified outlier neighborhoods.")
+
+    st.subheader("Bagging")
+    st.write("""
+    Bagging (Bootstrap Aggregating) is an ensemble learning technique that improves model performance 
+    by combining predictions from multiple models trained on different subsets of the data. 
+    Each model is trained independently, and their outputs are aggregated (e.g., via averaging or voting, we chose to average). 
+    This reduces variance and prevents overfitting. We used 100 estimators and a degree of 1 for the polynomial regression model.
+    """)
+    # col1, col2 = st.columns(2)
+    
+    st.markdown(">Our algorithm is as follows:")
+    st.code('''def bagging_polynomial_regression(X, y, model_type = None, alpha = 1.0, degree=2, num_estimators=10):
+    """
+    Implements bagging with polynomial regression.
+    
+    Parameters:
+    - X: Feature matrix.
+    - y: Target vector.
+    - degree: Degree of polynomial features.
+    - num_estimators: Number of models in the ensemble.
+    
+    Algorithm:
+            1. Transform the data with PolynomialFeatures
+            2. Choose model based on input [Ridge, Lasso, Linear(Default)]
+            3. Train the model on the data (num_estimators times)
+    Returns:
+    - A function that can be used to make predictions. The average of all models is taken
+    """''')
+    
+    st.subheader("Bagging Model Results")
+    bagging_plot = joblib.load("bagging_plot.pkl")
+    st.write(bagging_plot)
+    st.metric("MSE Score", "~350-450", "Our target was 1180, we beat it by a considerable amount")
+    
+    
+    st.subheader("Boosting")
+    st.write("""
+    Boosting is an iterative ensemble technique where models are trained sequentially. 
+    Each model learns to correct the errors made by its predecessor. The final prediction is a weighted 
+    combination of all models, making the approach more focused on difficult-to-predict cases and reducing bias.
+    """)
+    st.markdown(">Our algorithm is as follows:")
+    st.code('''def boosting_polynomial_regression(X, y, model_type=None, alpha=1.0, degree=2, num_estimators=10, learning_rate=0.1):
+    """
+    Implements boosting with polynomial regression.
+    
+    Parameters:
+    - X: Feature matrix.
+    - y: Target vector.
+    - model_type: 'ridge' for Ridge regression, 'lasso' for Lasso regression, or None for linear regression.
+    - alpha: Regularization strength (only applicable for Ridge or Lasso).
+    - degree: Degree of polynomial features.
+    - num_estimators: Number of boosting rounds (models in the ensemble).
+    - learning_rate: Step size for each boosting round.
+            
+    Algorithm:
+            1. Initialze the prediciton with 0s
+            2. N-estimator times, calculate residuals (true - last prediction)
+            3. Fit a model to the residuals, append model
+            4. update prediction with model prediction * learning rate
+            5. repeat 2-4 N-estimator times
+
+    Returns:
+    - A function that can be used to make predictions.
+    """''')
+    st.subheader("Boosting Model Results")
+    booster_plot = joblib.load("booster_plot.pkl")
+    st.write(booster_plot)
+    st.metric("MSE Score", "~1000", "Our target was 1180 or below")
+    # Section: combining models 
+    st.header("Averaging Models")
+    st.write("""Here, we get predictions from both models and take the average of those predictions""")
+    
+    st.code('''def average_bagging_boosting(bagging_model, boosting_model):
+    def evaluate(X):
+        # Get predictions from both models
+        bagging_predictions = bagging_model(X)
+        boosting_predictions = boosting_model(X)
+        
+        # Average the predictions
+        averaged_predictions = (bagging_predictions + boosting_predictions) / 2
+        
+        
+        return averaged_predictions
+    
+    return evaluate''')
+
+    st.subheader("Averaged Model Results")
+    average_plot = joblib.load("averaged_plot.pkl")
+    st.write(average_plot)
+    st.metric("Cross Validated MSE", "592.25", "Acheived target MSE of 700")
+
+    sorted_neighborhoods = joblib.load("residuals.pkl")
+    st.markdown("> The neighborhoods with the highest residuals are as follows:")
+    st.write(sorted_neighborhoods.head(12))
+
+    """ ------------------------------------------------------------"""
+    """HERE STARTS ARYAN'S PART"""
+    """ ------------------------------------------------------------"""
+    st.header("Outlier Pipelining") ## Aryan's part
+    # Load the data and check for 'Outlier' column
+    data = load_data()
+    # // was having error here so had to recreate the outlier neighbourhoods list from the .ipynb
+    if 'Outlier' not in data.columns:
+        outlier_neighborhoods = [
+            "South Lawndale", "Brighton Park", "Gage Park", "Armour Square", "Hermosa",
+            "Kenwood", "McKinley Park", "Lower West Side", "Loop", "West Elsdon", "O'Hare", "Hyde Park"
+        ]
+        data['Outlier'] = data['Name'].isin(outlier_neighborhoods).astype(int)
+
+    # Load the classifier model and scaler
+    gb_classifier = joblib.load("outlier_classifier_model.joblib")
+    scaler = joblib.load("scaler.joblib")
+
+    # Preprocess the data
+    features = data.drop(columns=["Name", "Outlier", "Heart disease mortality rate (per 100000 population)", 
+                                   "Prescription opiate misuse rate (% of adults)", "Unnamed: 0"], errors="ignore")
+    scaled_features = scaler.transform(features)
+
+    # Make predictions
+    predictions = gb_classifier.predict(scaled_features)
+    data["Predicted Outlier"] = predictions
+
+    # About the Classifier
+    st.markdown("""
+    ## About the Classifier Model
+    The Gradient Boosting classifier helps us identify neighborhoods as outliers or non-outliers
+    based on socioeconomic and health indicators. We trained it on labeled data
+    using features like income, health statistics, and demographics.
+    """)
+
+    st.markdown("### Feature Importance")
+    importances = gb_classifier.feature_importances_
+    feature_names = features.columns
+    importance_df = pd.DataFrame({"Feature": feature_names, "Importance": importances}).sort_values(by="Importance", ascending=False)
+
+    # New visualization i created for the top 8 most important feature/stats seen of significance
+    filtered_importance_df = importance_df[importance_df["Importance"] > 0.01]
+
+    st.markdown("Below is a visualization of the most important features used by the classifier to make predictions. We’ve filtered out features with very low importance to focus on what matters most.")
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns.barplot(x="Importance", y="Feature", data=filtered_importance_df, palette="Purples_r")
+    plt.title("Feature Importances (Filtered)")
+    st.pyplot(fig)
+
+    # Predicted Outliers and Non-Outliers
+    st.markdown("### Model Performance")
+    st.write("Let’s look at the model’s predictions:")
+
+    st.subheader("Predicted Outliers")
+    outliers = data[data["Predicted Outlier"] == 1]
+    st.dataframe(outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    st.subheader("Predicted Non-Outliers")
+    non_outliers = data[data["Predicted Outlier"] == 0]
+    st.dataframe(non_outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    st.subheader("Confusion Matrix and Classification Report")
+    from sklearn.metrics import confusion_matrix, classification_report
+    # pred
+    y_true = data["Outlier"]
+    conf_matrix = confusion_matrix(y_true, predictions)
+    classification_report_str = classification_report(y_true, predictions, target_names=["Non-Outlier", "Outlier"])
+
+    # confusion Matrix Visualization
+    st.markdown("Here is a visualization of the confusion matrix that shows how well our model performed:")
+    fig, ax = plt.subplots(figsize=(6, 5))
+    sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Non-Outlier", "Outlier"], yticklabels=["Non-Outlier", "Outlier"])
+    plt.title("Confusion Matrix")
+    plt.xlabel("Predicted Label")
+    plt.ylabel("True Label")
+    st.pyplot(fig)
+
+    # classification Report
+    st.markdown("And here’s the classification report, summarizing precision, recall, and F1 scores:")
+    st.text(classification_report_str)
+
+    # explanation of Confusion Matrix
+    st.markdown("""
+    ### Confusion Matrix Interpretation:
+    - **True Positives (TP)**: Neighborhoods correctly identified as outliers.
+    - **True Negatives (TN)**: Neighborhoods correctly identified as non-outliers.
+    - **False Positives (FP)**: Non-outlier neighborhoods misclassified as outliers.
+    - **False Negatives (FN)**: Outlier neighborhoods misclassified as non-outliers.
+    
+    By understanding these metrics, we can identify where our model excels and where it needs improvement.
+    """)
+
+    st.markdown("### Misclassified Neighborhoods")
+    st.markdown("Let’s explore the neighborhoods where the model made errors:")
+
+    st.subheader("False Positives (Non-Outliers Misclassified as Outliers)")
+    false_positives = data[(data["Outlier"] == 0) & (data["Predicted Outlier"] == 1)]
+    st.dataframe(false_positives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    st.subheader("False Negatives (Outliers Misclassified as Non-Outliers)")
+    false_negatives = data[(data["Outlier"] == 1) & (data["Predicted Outlier"] == 0)]
+    st.dataframe(false_negatives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+
+    st.markdown("""
+    ### Summary
+    We’ve successfully analyzed the classifier’s performance and identified neighborhoods of interest. By examining misclassified neighborhoods, we can improve our model further by adding more relevant features or adjusting its parameters.
+    """)
