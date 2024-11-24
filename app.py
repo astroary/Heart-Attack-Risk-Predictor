@@ -730,113 +730,86 @@ elif page == 'Implementation':
     st.markdown("> The neighborhoods with the highest residuals are as follows:")
     st.write(sorted_neighborhoods.head(12))
 
-    """ ------------------------------------------------------------"""
-    """HERE STARTS ARYAN'S PART"""
-    """ ------------------------------------------------------------"""
-    st.header("Outlier Pipelining") ## Aryan's part
-    # Load the data and check for 'Outlier' column
-    data = load_data()
-    # // was having error here so had to recreate the outlier neighbourhoods list from the .ipynb
-    if 'Outlier' not in data.columns:
-        outlier_neighborhoods = [
+    st.divider()
+
+    st.header("Outlier Neighborhoods") ## Aryan's part
+    st.markdown("""
+    We have identified several neighborhoods with unusually high residuals, we have classified these as *outlier neighborhoods*
+    """)
+    outlier_neighborhoods = [
             "South Lawndale", "Brighton Park", "Gage Park", "Armour Square", "Hermosa",
             "Kenwood", "McKinley Park", "Lower West Side", "Loop", "West Elsdon", "O'Hare", "Hyde Park"
-        ]
-        data['Outlier'] = data['Name'].isin(outlier_neighborhoods).astype(int)
-
-    # Load the classifier model and scaler
-    gb_classifier = joblib.load("outlier_classifier_model.joblib")
-    scaler = joblib.load("scaler.joblib")
-
-    # Preprocess the data
-    features = data.drop(columns=["Name", "Outlier", "Heart disease mortality rate (per 100000 population)", 
-                                   "Prescription opiate misuse rate (% of adults)", "Unnamed: 0"], errors="ignore")
-    scaled_features = scaler.transform(features)
-
-    # Make predictions
-    predictions = gb_classifier.predict(scaled_features)
-    data["Predicted Outlier"] = predictions
-
-    # About the Classifier
-    st.markdown("""
-    ## About the Classifier Model
-    The Gradient Boosting classifier helps us identify neighborhoods as outliers or non-outliers
-    based on socioeconomic and health indicators. We trained it on labeled data
-    using features like income, health statistics, and demographics.
-    """)
-
-    st.markdown("### Feature Importance")
-    importances = gb_classifier.feature_importances_
-    feature_names = features.columns
-    importance_df = pd.DataFrame({"Feature": feature_names, "Importance": importances}).sort_values(by="Importance", ascending=False)
-
-    # New visualization i created for the top 8 most important feature/stats seen of significance
-    filtered_importance_df = importance_df[importance_df["Importance"] > 0.01]
-
-    st.markdown("Below is a visualization of the most important features used by the classifier to make predictions. We’ve filtered out features with very low importance to focus on what matters most.")
-    fig, ax = plt.subplots(figsize=(10, 6))
-    sns.barplot(x="Importance", y="Feature", data=filtered_importance_df, palette="Purples_r")
-    plt.title("Feature Importances (Filtered)")
-    st.pyplot(fig)
-
-    # Predicted Outliers and Non-Outliers
-    st.markdown("### Model Performance")
-    st.write("Let’s look at the model’s predictions:")
-
-    st.subheader("Predicted Outliers")
-    outliers = data[data["Predicted Outlier"] == 1]
-    st.dataframe(outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
-
-    st.subheader("Predicted Non-Outliers")
-    non_outliers = data[data["Predicted Outlier"] == 0]
-    st.dataframe(non_outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
-
-    st.subheader("Confusion Matrix and Classification Report")
-    from sklearn.metrics import confusion_matrix, classification_report
-    # pred
-    y_true = data["Outlier"]
-    conf_matrix = confusion_matrix(y_true, predictions)
-    classification_report_str = classification_report(y_true, predictions, target_names=["Non-Outlier", "Outlier"])
-
-    # confusion Matrix Visualization
-    st.markdown("Here is a visualization of the confusion matrix that shows how well our model performed:")
-    fig, ax = plt.subplots(figsize=(6, 5))
-    sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Non-Outlier", "Outlier"], yticklabels=["Non-Outlier", "Outlier"])
-    plt.title("Confusion Matrix")
-    plt.xlabel("Predicted Label")
-    plt.ylabel("True Label")
-    st.pyplot(fig)
-
-    # classification Report
-    st.markdown("And here’s the classification report, summarizing precision, recall, and F1 scores:")
-    st.text(classification_report_str)
-
-    # explanation of Confusion Matrix
-    st.markdown("""
-    ### Confusion Matrix Interpretation:
-    - **True Positives (TP)**: Neighborhoods correctly identified as outliers.
-    - **True Negatives (TN)**: Neighborhoods correctly identified as non-outliers.
-    - **False Positives (FP)**: Non-outlier neighborhoods misclassified as outliers.
-    - **False Negatives (FN)**: Outlier neighborhoods misclassified as non-outliers.
+    ]
+    col1, col2 = st.columns(2)
+    with col1:
+        st.write(outlier_neighborhoods)
+    with col2:
+        st.markdown("#### These neighborhoods will be treated as the basis for our outlier classifer, which will determine if the neighborhood is an outlier or not")
+        with st.expander("See class distribution before resampling"):
+            st.write("65 neighborhoods: Non outlier")
+            st.write("12 neighborhoods: Outlier")
+    st.subheader("Resampling")
+    st.markdown("""##### We used SMOTE to resample the data to balance the classes""")
+    with st.expander("See reasmpling code"):
+        st.code('''smote = SMOTE(random_state=42)
+X_resampled, y_resampled = smote.fit_resample(features, target)''')
+    st.subheader("Outlier Classifier")
+    st.markdown("""##### We used a Gradient Boosting Classifier to classify the neighborhoods""")
     
-    By understanding these metrics, we can identify where our model excels and where it needs improvement.
-    """)
+    st.code('''# Step 1: Split data into train and test sets
+X_train, X_test, y_train, y_test = train_test_split(X_resampled, y_resampled, test_size=0.3, random_state=42)
+scaler = StandardScaler()
+X_train = scaler.fit_transform(X_train)  
+X_test = scaler.transform(X_test)        
 
-    st.markdown("### Misclassified Neighborhoods")
-    st.markdown("Let’s explore the neighborhoods where the model made errors:")
+# Step 2: Train Gradient Boosting Classifier
+gb_classifier = GradientBoostingClassifier(random_state=42)
+gb_classifier.fit(X_train, y_train)
 
-    st.subheader("False Positives (Non-Outliers Misclassified as Outliers)")
-    false_positives = data[(data["Outlier"] == 0) & (data["Predicted Outlier"] == 1)]
-    st.dataframe(false_positives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+# Step 3: Evaluate the model
+y_pred = gb_classifier.predict(X_test)''', language="python")
+    st.markdown("#### Results")
+    col1, col2 = st.columns(2)
+    with col1:
+        st.write(pd.DataFrame(joblib.load("classification_report.pkl")).transpose())
+    with col2:
+        st.markdown("##### The model performs well with an F1, Precision, and Recall Score of ~95\% for both classes")
+    st.divider()
+    with st.expander("Confusion Matrix"):
+        st.write(joblib.load("conf_matrix.pkl"))
+    st.divider()
+    st.header("Final Pipeline")
+    st.markdown("""#### We have combined the outlier classifier, the bagging and boosting models, and the averaged model to create our final pipeline""")
 
-    st.subheader("False Negatives (Outliers Misclassified as Non-Outliers)")
-    false_negatives = data[(data["Outlier"] == 1) & (data["Predicted Outlier"] == 0)]
-    st.dataframe(false_negatives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
+    st.code('''
+def final_pipeline(X):
+    # Predict which neighborhoods are outliers using the XGBoost model
+    outlier_predictions = outlier_model.predict(X)
+    
+    # Separate data based on these predictions
+    df = pd.DataFrame(X)
+    mask = np.array(outlier_predictions, dtype=bool)
+    x_outliers = np.array(df[mask])
+    x_standard = np.array(df[~mask])
 
-    st.markdown("""
-    ### Summary
-    We’ve successfully analyzed the classifier’s performance and identified neighborhoods of interest. By examining misclassified neighborhoods, we can improve our model further by adding more relevant features or adjusting its parameters.
-    """)
+    # Make bifurcated predictions
+    y_outliers = outlier_trained_regressor(x_outliers)
+    y_standard = averaged_model(x_standard)
+
+    # Reassemble y to preserve the original order
+    y_final = np.empty(len(X))
+    y_final[mask] = y_outliers
+    y_final[~mask] = y_standard
+
+    return y_final
+''')
+    st.subheader("Final Pipeline Results")
+    st.write(joblib.load("final_pipeline_plot.pkl"))
+    st.metric("Cross-Validated MSE Score", "~500", "Our target was <=700")
+
+    st.header("Conclusion")
+    st.markdown("""### We have successfully built a pipeline that predicts heart disease mortality rates in Chicago neighborhoods. We have achieved our target MSE score of 700, and we have identified outlier neighborhoods that require special consideration in our model. We are now ready to deploy our model and make predictions for all Chicago neighborhoods.""")
+    
 elif page == "Model Prediction":
     st.title("Heart Attack Risk Prediction")
     # Introduction
