@@ -469,13 +469,12 @@ elif page == "Classifier Model Walkthrough":
     using features like income, health statistics, and demographics.
     """)
 
-    # Feature Importance
     st.markdown("### Feature Importance")
     importances = gb_classifier.feature_importances_
     feature_names = features.columns
     importance_df = pd.DataFrame({"Feature": feature_names, "Importance": importances}).sort_values(by="Importance", ascending=False)
 
-    # Filter out low-importance features
+    # New visualization i created for the top 8 most important feature/stats seen of significance
     filtered_importance_df = importance_df[importance_df["Importance"] > 0.01]
 
     st.markdown("Below is a visualization of the most important features used by the classifier to make predictions. We’ve filtered out features with very low importance to focus on what matters most.")
@@ -496,15 +495,14 @@ elif page == "Classifier Model Walkthrough":
     non_outliers = data[data["Predicted Outlier"] == 0]
     st.dataframe(non_outliers[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
 
-    # Confusion Matrix and Classification Report
     st.subheader("Confusion Matrix and Classification Report")
 
-    # Ground truth and predictions
+    # pred
     y_true = data["Outlier"]
     conf_matrix = confusion_matrix(y_true, predictions)
     classification_report_str = classification_report(y_true, predictions, target_names=["Non-Outlier", "Outlier"])
 
-    # Confusion Matrix Visualization
+    # confusion Matrix Visualization
     st.markdown("Here is a visualization of the confusion matrix that shows how well our model performed:")
     fig, ax = plt.subplots(figsize=(6, 5))
     sns.heatmap(conf_matrix, annot=True, fmt="d", cmap="Blues", xticklabels=["Non-Outlier", "Outlier"], yticklabels=["Non-Outlier", "Outlier"])
@@ -513,11 +511,11 @@ elif page == "Classifier Model Walkthrough":
     plt.ylabel("True Label")
     st.pyplot(fig)
 
-    # Classification Report
+    # classification Report
     st.markdown("And here’s the classification report, summarizing precision, recall, and F1 scores:")
     st.text(classification_report_str)
 
-    # Explanation of Confusion Matrix
+    # explanation of Confusion Matrix
     st.markdown("""
     ### Confusion Matrix Interpretation:
     - **True Positives (TP)**: Neighborhoods correctly identified as outliers.
@@ -528,7 +526,6 @@ elif page == "Classifier Model Walkthrough":
     By understanding these metrics, we can identify where our model excels and where it needs improvement.
     """)
 
-    # Misclassified Neighborhoods
     st.markdown("### Misclassified Neighborhoods")
     st.markdown("Let’s explore the neighborhoods where the model made errors:")
 
@@ -540,7 +537,6 @@ elif page == "Classifier Model Walkthrough":
     false_negatives = data[(data["Outlier"] == 1) & (data["Predicted Outlier"] == 0)]
     st.dataframe(false_negatives[["Name", "Median household income", "Heart disease mortality rate (per 100000 population)"]])
 
-    # Final Notes
     st.markdown("""
     ### Summary
     We’ve successfully analyzed the classifier’s performance and identified neighborhoods of interest. By examining misclassified neighborhoods, we can improve our model further by adding more relevant features or adjusting its parameters.
