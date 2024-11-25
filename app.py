@@ -584,6 +584,28 @@ elif page == 'Initial Model Experimentation':
                     """)
     
     st.header("4. Lasso and Ridge Regression + alpha tuning")
+    st.code('''from sklearn.linear_model import Lasso, Ridge
+def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0]):
+    """
+    Evaluates polynomial regression models with different degrees and regularization using GridSearchCV.
+    
+    Parameters:
+    - X: The feature matrix (DataFrame or array).
+    - y: The target array.
+    - degrees: List of polynomial degrees to evaluate.
+    - cv_folds: Number of cross-validation folds.
+    - alphas: List of regularization strengths to test for Lasso and Ridge.
+    
+    Returns:
+    - DataFrame with the degree, regularization type, best train MSE, best validation MSE, and fit assessment.
+    """''', language="python")
+    st.markdown(">The goal is the same as before: to determine fit status, but this time with Lasso and Ridge regression models with corresponding alpha values")
+    st.markdown("""#### Results""")
+    col1,col2 = st.columns(2)
+    with col1:
+        st.dataframe(joblib.load("results_df_ridge_lasso.pkl").sort_values(by = "Mean Validation MSE"))
+    with col2:
+        st.markdown("""#### We noted that degree 1 (standard linear regression) outperforms the other degrees. This suggests that relationships are mostly linear, but we need to do more testing with different models """)
 
     
     st.header("5. Support Vector Regression")
