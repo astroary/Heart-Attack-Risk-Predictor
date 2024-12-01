@@ -22,3 +22,5 @@
 **app.py** (Streamlit):   
    Using Streamlit, we've created a way for users to understand the different steps we've taken in creating our model, and allow the users to test our model by inputting their own neighborhood.   
    Run using 'streamlit run app.py'
+
+**.pkl files** -> these are just saved jobs of our plots and dataframes. Ignore
