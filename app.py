@@ -645,7 +645,7 @@ def evaluate_polynomial_models(X, y, degrees, cv_folds=5, alphas=[0.1, 1.0, 10.0
     st.write(joblib.load("best_xgb_model.pkl"))
     st.write(joblib.load("results_df_xgb.pkl"))  
     st.header("7. Conclusion")
-    st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with lasso regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
+    st.markdown("""### The XGBoost model does not perform as well as linear regression or SVR. In conclusion, we will be utilizing linear regression with ridge regularization with high alpha for the next step, which is to fine tune the model and increase it's performance via custom boosting and bagging.""")
 elif page == 'Implementation':
     # Set Streamlit page config
     # st.set_page_config(page_title="Data Science Project", layout="wide")
